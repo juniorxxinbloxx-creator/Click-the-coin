@@ -37,12 +37,125 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK 35 platform and build tools
+      - name: Configure Android SDK environment
+        id: android_sdk
+        shell: bash
         run: |
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          SDK_ROOT=""
+          for candidate in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "/usr/local/lib/android/sdk" "$HOME/Android/Sdk"; do
+            if [ -n "$candidate" ] && [ -d "$candidate" ]; then
+              SDK_ROOT="$candidate"
+              break
+            fi
+          done
+
+          if [ -z "$SDK_ROOT" ]; then
+            echo "::error::Preinstalled Android SDK directory not found on runner."
+            exit 1
+          fi
+
+          SDKMANAGER_PATH=""
+          if command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER_PATH="$(command -v sdkmanager)"
+          elif [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER_PATH="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          else
+            found="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [ -n "$found" ] && [ -x "$found" ]; then
+              SDKMANAGER_PATH="$found"
+            elif [ -x "$SDK_ROOT/tools/bin/sdkmanager" ]; then
+              SDKMANAGER_PATH="$SDK_ROOT/tools/bin/sdkmanager"
+            fi
+          fi
+
+          if [ -z "$SDKMANAGER_PATH" ]; then
+            echo "::error::sdkmanager was not found in PATH or under $SDK_ROOT."
+            ls -la "$SDK_ROOT" 2>/dev/null || true
+            ls -la "$SDK_ROOT/cmdline-tools" 2>/dev/null || true
+            exit 1
+          fi
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$(dirname "$SDKMANAGER_PATH")" >> "$GITHUB_PATH"
+
+          echo "sdk_root=$SDK_ROOT" >> "$GITHUB_OUTPUT"
+          echo "sdkmanager=$SDKMANAGER_PATH" >> "$GITHUB_OUTPUT"
+          echo "Using Android SDK at: $SDK_ROOT"
+          echo "Using sdkmanager at: $SDKMANAGER_PATH"
+
+      - name: Accept Android SDK licenses and ensure required packages
+        shell: bash
+        run: |
+          SDK_ROOT="${{ steps.android_sdk.outputs.sdk_root }}"
+          SDKMANAGER="${{ steps.android_sdk.outputs.sdkmanager }}"
+
+          set +e
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null
+          LICENSE_STATUS="${PIPESTATUS[1]}"
+          set -e
+          set -o pipefail
+
+          if [ "$LICENSE_STATUS" -ne 0 ]; then
+            echo "::error::Failed to accept Android SDK licenses (exit code $LICENSE_STATUS)."
+            exit "$LICENSE_STATUS"
+          fi
+
+          MISSING_PACKAGES=()
+          if [ ! -d "$SDK_ROOT/platform-tools" ]; then
+            MISSING_PACKAGES+=("platform-tools")
+          fi
+          if [ ! -d "$SDK_ROOT/platforms/android-35" ]; then
+            MISSING_PACKAGES+=("platforms;android-35")
+          fi
+          if [ ! -d "$SDK_ROOT/build-tools/35.0.0" ]; then
+            MISSING_PACKAGES+=("build-tools;35.0.0")
+          fi
+
+          if [ "${#MISSING_PACKAGES[@]}" -gt 0 ]; then
+            echo "Installing missing Android SDK packages: ${MISSING_PACKAGES[*]}"
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "${MISSING_PACKAGES[@]}"
+          else
+            echo "All required Android SDK packages are already installed."
+          fi
+
+          for required_dir in "$SDK_ROOT/platform-tools" "$SDK_ROOT/platforms/android-35" "$SDK_ROOT/build-tools/35.0.0"; do
+            if [ ! -d "$required_dir" ]; then
+              echo "::error::Required Android SDK directory missing after setup: $required_dir"
+              exit 1
+            fi
+          done
+
+      - name: Android build environment diagnostics
+        shell: bash
+        run: |
+          echo "=== Java Version ==="
+          java -version
+
+          echo "=== Android SDK Location ==="
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}"
+          ls -ld "$ANDROID_HOME"
+
+          echo "=== sdkmanager Version ==="
+          which sdkmanager
+          sdkmanager --sdk_root="$ANDROID_HOME" --version
+
+          echo "=== Installed Android Platforms ==="
+          if [ -d "$ANDROID_HOME/platforms" ]; then
+            ls -1 "$ANDROID_HOME/platforms"
+          else
+            echo "(none found)"
+          fi
+
+          echo "=== Installed Build Tools ==="
+          if [ -d "$ANDROID_HOME/build-tools" ]; then
+            ls -1 "$ANDROID_HOME/build-tools"
+          else
+            echo "(none found)"
+          fi
 
       - name: Set up Gradle caching
         uses: gradle/actions/setup-gradle@v4
