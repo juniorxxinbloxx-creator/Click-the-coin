@@ -1,0 +1,6 @@
+{
+  "name": "Click the Coin",
+  "description": "A playful, polished 2D idle clicker game with collectible coins, upgrades, prestige rebirths, daily login streaks, cloud saves, and a global leaderboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

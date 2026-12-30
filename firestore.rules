@@ -1,0 +1,1015 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsernameKey(key) {
+      return key is string
+        && key.size() >= 3
+        && key.size() <= 20
+        && key.matches('^[a-z0-9_]+$')
+        && !(key in ['guest', 'guestplayer', 'anonymous', 'anon', 'coinplayer', 'loading']);
+    }
+
+    function isValidUsername(name) {
+      return name is string
+        && name.size() >= 3
+        && name.size() <= 20
+        && name.matches('^[a-zA-Z0-9_]+$')
+        && !(name.lower() in ['guest', 'guestplayer', 'anonymous', 'anon', 'coinplayer', 'loading']);
+    }
+
+    function isValidCoinId(coinId) {
+      return coinId is string && coinId.size() >= 3 && coinId.size() <= 40 && coinId.matches('^[a-z0-9_]+$');
+    }
+
+    function isValidDateKey(dateStr) {
+      return dateStr is string && dateStr.size() <= 10 && dateStr.matches('^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$');
+    }
+
+    function isValidSha256Hex(val) {
+      return val is string && val.size() == 64 && val.matches('^[a-f0-9]{64}$');
+    }
+
+    function authEmailHash() {
+      return hashing.sha256(request.auth.token.email.lower()).toHexString().lower();
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null
+        && request.auth.uid is string
+        && request.auth.uid.size() >= 1
+        && (!('firebase' in request.auth.token)
+            || !('sign_in_provider' in request.auth.token.firebase)
+            || request.auth.token.firebase.sign_in_provider != 'anonymous')
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 3;
+    }
+
+    function isTokenEmailVerified() {
+      return isSignedIn()
+        && ('email_verified' in request.auth.token)
+        && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedUser() {
+      return isTokenEmailVerified();
+    }
+
+    function isOriginalOwnerUid() {
+      return exists(/databases/$(database)/documents/usernames/junior_owner)
+        && get(/databases/$(database)/documents/usernames/junior_owner).data.ownerId == request.auth.uid;
+    }
+
+    // Trusted server-side owner/admin privilege bound strictly to verified owner email AND original owner UID
+    function isTrustedOwner() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'juniorxxinbloxx@gmail.com'
+        && (
+          isOriginalOwnerUid()
+          || !exists(/databases/$(database)/documents/usernames/junior_owner)
+        );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isCurrentlyBanned(userId) {
+      return exists(/databases/$(database)/documents/bans/$(userId))
+        && get(/databases/$(database)/documents/bans/$(userId)).data.isActive == true
+        && (
+          get(/databases/$(database)/documents/bans/$(userId)).data.expiresAtMs == 0
+          || get(/databases/$(database)/documents/bans/$(userId)).data.expiresAtMs > request.time.toMillis()
+        );
+    }
+
+    // Only the verified owner account with exact username 'junior_owner' may hold isVerifiedOwner == true.
+    function isValidVerifiedOwnerState(data) {
+      return data.isVerifiedOwner is bool
+        && (
+          (data.isVerifiedOwner == true && isTrustedOwner() && data.username == 'junior_owner')
+          || (data.isVerifiedOwner == false && data.username.lower() != 'junior_owner')
+        );
+    }
+
+    function hasValidOptionalPremiumFields(data) {
+      return (!('hasDoubleMoney' in data) || data.hasDoubleMoney is bool)
+        && (!('premiumPurchases' in data) || (
+          data.premiumPurchases is list
+          && data.premiumPurchases.size() <= 10
+          && (data.premiumPurchases.size() == 0 || data.premiumPurchases[0] is string)
+        ));
+    }
+
+    // Regular players can never self-grant x2 Money, Admin Coin, Owner Coin, or premium purchase receipts
+    function noSelfGrantedPremiumOnCreate(data) {
+      return (!('hasDoubleMoney' in data) || data.hasDoubleMoney == false)
+        && !('admin_coin' in data.ownedCoinIds)
+        && !('owner_coin' in data.ownedCoinIds)
+        && (!('premiumPurchases' in data) || data.premiumPurchases.size() == 0);
+    }
+
+    function preservesPremiumEntitlements() {
+      return incoming().get('hasDoubleMoney', false) == existing().get('hasDoubleMoney', false)
+        && (!('admin_coin' in incoming().ownedCoinIds) || ('admin_coin' in existing().ownedCoinIds))
+        && (!('owner_coin' in incoming().ownedCoinIds) || ('owner_coin' in existing().ownedCoinIds))
+        && incoming().get('premiumPurchases', []).size() <= existing().get('premiumPurchases', []).size();
+    }
+
+    // December 31, 2026 at 00:00:00 Botswana Time (Africa/Gaborone, UTC+2) = 2026-12-30T22:00:00.000Z
+    function isPart2Released() {
+      return request.time.toMillis() >= 1798668000000;
+    }
+
+    function noUnreleasedPart2CoinsOnCreate(coinIds) {
+      return isPart2Released()
+        || (!('coin_2027' in coinIds) && !('coin_2027_movies' in coinIds));
+    }
+
+    function preservesUnreleasedPart2CoinsOnUpdate() {
+      return isPart2Released()
+        || (
+          (!('coin_2027' in incoming().ownedCoinIds) || ('coin_2027' in existing().ownedCoinIds))
+          && (!('coin_2027_movies' in incoming().ownedCoinIds) || ('coin_2027_movies' in existing().ownedCoinIds))
+        );
+    }
+
+    function isValidPlayerData(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'username',
+          'balance',
+          'lifetimeEarnings',
+          'maxLifetimeEarnings',
+          'moneyPerSecond',
+          'runEarnings',
+          'totalClicks',
+          'clickUpgradeLevels',
+          'mpsUpgradeLevels',
+          'ownedCoinIds',
+          'equippedCoinId',
+          'claimedAchievementIds',
+          'rebirthCount',
+          'loginStreak',
+          'lastDailyClaimDate',
+          'isVerifiedOwner',
+          'lastSavedAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'username',
+          'balance',
+          'lifetimeEarnings',
+          'maxLifetimeEarnings',
+          'moneyPerSecond',
+          'runEarnings',
+          'totalClicks',
+          'clickUpgradeLevels',
+          'mpsUpgradeLevels',
+          'ownedCoinIds',
+          'equippedCoinId',
+          'claimedAchievementIds',
+          'rebirthCount',
+          'loginStreak',
+          'lastDailyClaimDate',
+          'isVerifiedOwner',
+          'hasDoubleMoney',
+          'premiumPurchases',
+          'lastSavedAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && isValidUsername(data.username)
+        && data.isVerifiedOwner is bool
+        && hasValidOptionalPremiumFields(data)
+        && data.balance is number
+        && data.balance >= 0
+        && data.balance <= 999999999999999999999.0
+        && data.lifetimeEarnings is number
+        && data.lifetimeEarnings >= 0
+        && data.lifetimeEarnings <= 999999999999999999999.0
+        && data.maxLifetimeEarnings is number
+        && data.maxLifetimeEarnings >= 0
+        && data.maxLifetimeEarnings <= 999999999999999999999.0
+        && data.moneyPerSecond is number
+        && data.moneyPerSecond >= 0
+        && data.moneyPerSecond <= 999999999999999999999.0
+        && data.runEarnings is number
+        && data.runEarnings >= 0
+        && data.runEarnings <= 999999999999999999999.0
+        && data.lifetimeEarnings >= data.runEarnings
+        && data.totalClicks is int
+        && data.totalClicks >= 0
+        && data.totalClicks <= 999999999999
+        && data.clickUpgradeLevels is map
+        && data.clickUpgradeLevels.size() <= 20
+        && data.mpsUpgradeLevels is map
+        && data.mpsUpgradeLevels.size() <= 20
+        && data.ownedCoinIds is list
+        && data.ownedCoinIds.size() >= 1
+        && data.ownedCoinIds.size() <= 30
+        && data.ownedCoinIds[0] is string
+        && isValidCoinId(data.equippedCoinId)
+        && data.equippedCoinId in data.ownedCoinIds
+        && data.claimedAchievementIds is list
+        && data.claimedAchievementIds.size() <= 50
+        && (data.claimedAchievementIds.size() == 0 || data.claimedAchievementIds[0] is string)
+        && data.rebirthCount is int
+        && data.rebirthCount >= 0
+        && data.rebirthCount <= 10000
+        && data.loginStreak is int
+        && data.loginStreak >= 0
+        && data.loginStreak <= 36500
+        && isValidDateKey(data.lastDailyClaimDate)
+        && data.lastSavedAtMs is number
+        && data.lastSavedAtMs >= 1600000000000
+        && data.lastSavedAtMs <= 4102444800000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardData(data, userId) {
+      return data.keys().hasAll([
+          'userId',
+          'username',
+          'lifetimeEarnings',
+          'maxLifetimeEarnings',
+          'moneyPerSecond',
+          'rebirthCount',
+          'equippedCoinId',
+          'coinsOwned',
+          'isVerifiedOwner',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'username',
+          'lifetimeEarnings',
+          'maxLifetimeEarnings',
+          'moneyPerSecond',
+          'rebirthCount',
+          'equippedCoinId',
+          'coinsOwned',
+          'isVerifiedOwner',
+          'updatedAt'
+        ])
+        && data.userId is string
+        && data.userId == userId
+        && isValidUsername(data.username)
+        && data.isVerifiedOwner is bool
+        && data.lifetimeEarnings is number
+        && data.lifetimeEarnings >= 0
+        && data.lifetimeEarnings <= 999999999999999999999.0
+        && data.maxLifetimeEarnings is number
+        && data.maxLifetimeEarnings >= 0
+        && data.maxLifetimeEarnings <= 999999999999999999999.0
+        && data.moneyPerSecond is number
+        && data.moneyPerSecond >= 0
+        && data.moneyPerSecond <= 999999999999999999999.0
+        && data.rebirthCount is int
+        && data.rebirthCount >= 0
+        && data.rebirthCount <= 10000
+        && isValidCoinId(data.equippedCoinId)
+        && data.coinsOwned is int
+        && data.coinsOwned >= 1
+        && data.coinsOwned <= 30
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUsernameClaim(data, usernameKey) {
+      return data.keys().hasAll(['ownerId', 'username', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'username', 'createdAt'])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && isValidUsername(data.username)
+        && data.username.lower() == usernameKey
+        && (usernameKey != 'junior_owner' || (isTrustedOwner() && data.username == 'junior_owner'))
+        && data.createdAt is timestamp;
+    }
+
+    function matchesPlayerSnapshot(userId, entry) {
+      let playerAfter = getAfter(/databases/$(database)/documents/players/$(userId)).data;
+      return playerAfter.ownerId == userId
+        && playerAfter.username == entry.username
+        && playerAfter.lifetimeEarnings == entry.lifetimeEarnings
+        && playerAfter.maxLifetimeEarnings == entry.maxLifetimeEarnings
+        && playerAfter.moneyPerSecond == entry.moneyPerSecond
+        && playerAfter.rebirthCount == entry.rebirthCount
+        && playerAfter.equippedCoinId == entry.equippedCoinId
+        && playerAfter.ownedCoinIds.size() == entry.coinsOwned
+        && playerAfter.isVerifiedOwner == entry.isVerifiedOwner;
+    }
+
+    function keepsPermanentOwnerStatus() {
+      return !('isVerifiedOwner' in existing())
+        || existing().isVerifiedOwner == false
+        || (incoming().isVerifiedOwner == true && incoming().username == 'junior_owner');
+    }
+
+    function isValidBanData(data, userId) {
+      return data.keys().hasAll([
+          'userId',
+          'username',
+          'reason',
+          'durationLabel',
+          'expiresAtMs',
+          'isActive',
+          'bannedByUid',
+          'bannedByUsername',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'username',
+          'reason',
+          'durationLabel',
+          'expiresAtMs',
+          'isActive',
+          'bannedByUid',
+          'bannedByUsername',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.userId == userId
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 20
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 300
+        && data.durationLabel is string && data.durationLabel.size() >= 1 && data.durationLabel.size() <= 40
+        && data.expiresAtMs is number && data.expiresAtMs >= 0 && data.expiresAtMs <= 4102444800000
+        && data.isActive is bool
+        && data.bannedByUid == request.auth.uid
+        && data.bannedByUsername == 'junior_owner'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncementData(data) {
+      return data.keys().hasAll([
+          'title',
+          'message',
+          'category',
+          'isActive',
+          'createdByUid',
+          'createdByUsername',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'message',
+          'category',
+          'isActive',
+          'createdByUid',
+          'createdByUsername',
+          'createdAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 400
+        && data.category in ['update', 'maintenance', 'event', 'notice']
+        && data.isActive is bool
+        && data.createdByUid == request.auth.uid
+        && data.createdByUsername == 'junior_owner'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGameConfig(data) {
+      return data.keys().hasAll([
+          'maintenanceMode',
+          'shopEnabled',
+          'leaderboardEnabled',
+          'dailyRewardsEnabled',
+          'eventActive',
+          'eventName',
+          'eventMultiplier',
+          'dailyRewardMultiplier',
+          'updatedByUid',
+          'updatedByUsername',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'maintenanceMode',
+          'shopEnabled',
+          'leaderboardEnabled',
+          'dailyRewardsEnabled',
+          'eventActive',
+          'eventName',
+          'eventMultiplier',
+          'dailyRewardMultiplier',
+          'updatedByUid',
+          'updatedByUsername',
+          'updatedAt'
+        ])
+        && data.maintenanceMode is bool
+        && data.shopEnabled is bool
+        && data.leaderboardEnabled is bool
+        && data.dailyRewardsEnabled is bool
+        && data.eventActive is bool
+        && data.eventName is string && data.eventName.size() <= 60
+        && data.eventMultiplier is number && data.eventMultiplier >= 1 && data.eventMultiplier <= 10
+        && data.dailyRewardMultiplier is number && data.dailyRewardMultiplier >= 0.5 && data.dailyRewardMultiplier <= 10
+        && data.updatedByUid == request.auth.uid
+        && data.updatedByUsername == 'junior_owner'
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminGrant(data) {
+      return data.keys().hasAll([
+          'targetUserId',
+          'targetUsername',
+          'adminUid',
+          'adminUsername',
+          'itemType',
+          'itemId',
+          'itemLabel',
+          'amount',
+          'note',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'targetUserId',
+          'targetUsername',
+          'adminUid',
+          'adminUsername',
+          'itemType',
+          'itemId',
+          'itemLabel',
+          'amount',
+          'note',
+          'createdAt'
+        ])
+        && isValidId(data.targetUserId)
+        && data.targetUsername is string && data.targetUsername.size() >= 3 && data.targetUsername.size() <= 20
+        && data.adminUid == request.auth.uid
+        && data.adminUsername == 'junior_owner'
+        && data.itemType in ['money', 'coin', 'premium', 'upgrade', 'rebirth', 'reward']
+        && data.itemId is string && data.itemId.size() >= 1 && data.itemId.size() <= 60
+        && data.itemLabel is string && data.itemLabel.size() >= 1 && data.itemLabel.size() <= 80
+        && data.amount is number && data.amount >= 0 && data.amount <= 999999999999999999999.0
+        && data.note is string && data.note.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminLog(data) {
+      return data.keys().hasAll([
+          'action',
+          'category',
+          'adminUid',
+          'adminUsername',
+          'targetUserId',
+          'targetUsername',
+          'summary',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'action',
+          'category',
+          'adminUid',
+          'adminUsername',
+          'targetUserId',
+          'targetUsername',
+          'summary',
+          'createdAt'
+        ])
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && data.category in ['give', 'ban', 'unban', 'reset', 'announcement', 'config', 'security']
+        && data.adminUid == request.auth.uid
+        && data.adminUsername == 'junior_owner'
+        && data.targetUserId is string && data.targetUserId.size() <= 128
+        && data.targetUsername is string && data.targetUsername.size() <= 40
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAccountData(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'emailHash',
+          'emailVerified',
+          'username',
+          'isVerifiedOwner',
+          'passwordCredentialLinked',
+          'authProviders',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'emailHash',
+          'emailVerified',
+          'username',
+          'isVerifiedOwner',
+          'passwordCredentialLinked',
+          'authProviders',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && request.auth.token.email is string
+        && data.email == request.auth.token.email.lower()
+        && isValidSha256Hex(data.emailHash)
+        && data.emailHash == authEmailHash()
+        && data.emailVerified is bool
+        && data.emailVerified == isTokenEmailVerified()
+        && isValidUsername(data.username)
+        && isValidVerifiedOwnerState(data)
+        && data.passwordCredentialLinked is bool
+        && data.authProviders is list
+        && data.authProviders.size() >= 1
+        && data.authProviders.size() <= 5
+        && data.authProviders[0] is string
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmailRegistryData(data, emailHash) {
+      return data.keys().hasAll(['uid', 'emailHash', 'username', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'emailHash', 'username', 'createdAt'])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && isValidSha256Hex(data.emailHash)
+        && data.emailHash == emailHash
+        && isValidUsername(data.username)
+        && (data.username.lower() != 'junior_owner' || (isTrustedOwner() && data.username == 'junior_owner'))
+        && data.createdAt is timestamp;
+    }
+
+    match /players/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isTrustedOwner());
+      allow list: if isTrustedOwner();
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && !isCurrentlyBanned(userId)
+        && isValidPlayerData(incoming(), userId)
+        && isValidVerifiedOwnerState(incoming())
+        && noSelfGrantedPremiumOnCreate(incoming())
+        && noUnreleasedPart2CoinsOnCreate(incoming().ownedCoinIds)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidPlayerData(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && keepsPermanentOwnerStatus()
+        && (
+          // Path A: Verified owner administrator performing an authorized grant or player progress reset
+          (
+            isTrustedOwner()
+            && incoming().isVerifiedOwner == existing().isVerifiedOwner
+            && incoming().username == existing().username
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'balance',
+              'lifetimeEarnings',
+              'maxLifetimeEarnings',
+              'moneyPerSecond',
+              'runEarnings',
+              'totalClicks',
+              'clickUpgradeLevels',
+              'mpsUpgradeLevels',
+              'ownedCoinIds',
+              'equippedCoinId',
+              'claimedAchievementIds',
+              'rebirthCount',
+              'loginStreak',
+              'lastDailyClaimDate',
+              'hasDoubleMoney',
+              'premiumPurchases',
+              'lastSavedAtMs',
+              'updatedAt'
+            ])
+          )
+          // Path B: Owning player saving validated gameplay progress (not banned, no self-granted premiums)
+          || (
+            isOwner(userId)
+            && !isCurrentlyBanned(userId)
+            && isValidVerifiedOwnerState(incoming())
+            && preservesPremiumEntitlements()
+            && preservesUnreleasedPart2CoinsOnUpdate()
+            && incoming().lifetimeEarnings >= existing().lifetimeEarnings
+            && incoming().totalClicks >= existing().totalClicks
+            && incoming().rebirthCount >= existing().rebirthCount
+            && incoming().rebirthCount <= existing().rebirthCount + 1
+            && (
+              incoming().rebirthCount == existing().rebirthCount
+              || incoming().rebirthCount <= 10
+              || (isPart2Released() && incoming().rebirthCount <= 15)
+            )
+            && (
+              incoming().username == existing().username
+              || (isTrustedOwner() && existing().username.lower() == 'junior_owner' && incoming().username == 'junior_owner')
+              || incoming().diff(existing()).affectedKeys().hasOnly([
+                'username',
+                'isVerifiedOwner',
+                'updatedAt'
+              ])
+            )
+          )
+        );
+
+      allow delete: if (isTrustedOwner() && !existing().isVerifiedOwner)
+        || (isSignedIn() && isOwner(userId) && existing().username.matches('^e2e_[a-z0-9_]+$'));
+    }
+
+    match /leaderboard/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && (isTrustedOwner() || (isOwner(userId) && !isCurrentlyBanned(userId)))
+        && isValidLeaderboardData(incoming(), userId)
+        && incoming().updatedAt == request.time
+        && matchesPlayerSnapshot(userId, incoming());
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && (isTrustedOwner() || (isOwner(userId) && !isCurrentlyBanned(userId)))
+        && isValidLeaderboardData(incoming(), userId)
+        && incoming().userId == existing().userId
+        && (isTrustedOwner() || incoming().lifetimeEarnings >= existing().lifetimeEarnings)
+        && incoming().updatedAt == request.time
+        && keepsPermanentOwnerStatus()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'username',
+          'lifetimeEarnings',
+          'maxLifetimeEarnings',
+          'moneyPerSecond',
+          'rebirthCount',
+          'equippedCoinId',
+          'coinsOwned',
+          'isVerifiedOwner',
+          'updatedAt'
+        ])
+        && matchesPlayerSnapshot(userId, incoming());
+
+      allow delete: if (isTrustedOwner() && !existing().isVerifiedOwner)
+        || (isSignedIn() && isOwner(userId) && existing().username.matches('^e2e_[a-z0-9_]+$'));
+    }
+
+    match /usernames/{usernameKey} {
+      allow get: if isValidUsernameKey(usernameKey);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidUsernameKey(usernameKey)
+        && isValidUsernameClaim(incoming(), usernameKey)
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isSignedIn()
+        && isValidUsernameKey(usernameKey)
+        && usernameKey != 'junior_owner'
+        && existing().ownerId == request.auth.uid;
+    }
+
+    match /accounts/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isTrustedOwner());
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && !isCurrentlyBanned(userId)
+        && isValidAccountData(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/players/$(userId)).data.username == incoming().username
+        && getAfter(/databases/$(database)/documents/players/$(userId)).data.isVerifiedOwner == incoming().isVerifiedOwner;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && !isCurrentlyBanned(userId)
+        && isValidAccountData(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().emailHash == existing().emailHash
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (!existing().isVerifiedOwner || (incoming().isVerifiedOwner == true && incoming().username == 'junior_owner'))
+        && getAfter(/databases/$(database)/documents/players/$(userId)).data.username == incoming().username
+        && getAfter(/databases/$(database)/documents/players/$(userId)).data.isVerifiedOwner == incoming().isVerifiedOwner;
+
+      allow delete: if (isTrustedOwner() && !existing().isVerifiedOwner)
+        || (isSignedIn() && isOwner(userId) && existing().username.matches('^e2e_[a-z0-9_]+$'));
+    }
+
+    match /emailRegistry/{emailHash} {
+      allow get: if isSignedIn()
+        && isValidSha256Hex(emailHash)
+        && request.auth.token.email is string
+        && (emailHash == authEmailHash() || isTrustedOwner());
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidSha256Hex(emailHash)
+        && request.auth.token.email is string
+        && emailHash == authEmailHash()
+        && !isCurrentlyBanned(request.auth.uid)
+        && isValidEmailRegistryData(incoming(), emailHash)
+        && incoming().createdAt == request.time
+        && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.username == incoming().username;
+
+      allow update: if isSignedIn()
+        && isValidSha256Hex(emailHash)
+        && request.auth.token.email is string
+        && emailHash == authEmailHash()
+        && existing().uid == request.auth.uid
+        && !isCurrentlyBanned(request.auth.uid)
+        && isValidEmailRegistryData(incoming(), emailHash)
+        && incoming().createdAt == existing().createdAt
+        && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.username == incoming().username;
+
+      allow delete: if (isTrustedOwner() && existing().username != 'junior_owner')
+        || (isSignedIn() && existing().uid == request.auth.uid && existing().username.matches('^e2e_[a-z0-9_]+$'));
+    }
+
+    match /bans/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isTrustedOwner());
+      allow list: if isTrustedOwner();
+      allow create: if isTrustedOwner()
+        && isValidId(userId)
+        && isValidBanData(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isTrustedOwner()
+        && isValidId(userId)
+        && isValidBanData(incoming(), userId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && (resource.data.isActive == true || isTrustedOwner());
+      allow list: if resource.data.isActive == true || isTrustedOwner();
+      allow create: if isTrustedOwner()
+        && isValidId(announcementId)
+        && isValidAnnouncementData(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isTrustedOwner()
+        && isValidId(announcementId)
+        && isValidAnnouncementData(incoming())
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isTrustedOwner() && isValidId(announcementId);
+    }
+
+    match /gameConfig/{configId} {
+      allow get: if configId == 'global';
+      allow list: if false;
+      allow create, update: if configId == 'global'
+        && isTrustedOwner()
+        && isValidGameConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /adminGrants/{grantId} {
+      allow get, list: if isTrustedOwner();
+      allow create: if isTrustedOwner()
+        && isValidId(grantId)
+        && isValidAdminGrant(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /adminLogs/{logId} {
+      allow get, list: if isTrustedOwner();
+      allow create: if isTrustedOwner()
+        && isValidId(logId)
+        && isValidAdminLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /premiumOrders/{orderId} {
+      allow get: if isValidId(orderId) && (isTrustedOwner() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isTrustedOwner();
+      allow create, update, delete: if false;
+    }
+
+    match /paymentRecords/{recordId} {
+      allow get: if isValidId(recordId) && (isTrustedOwner() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isTrustedOwner() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    function isValidEventConfig(data) {
+      return data.keys().hasAll([
+          'eventId',
+          'title',
+          'enabled',
+          'deadlineIso',
+          'timezone',
+          'currencyExpirationPolicy',
+          'updatedByUid',
+          'updatedByUsername',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'eventId',
+          'title',
+          'enabled',
+          'deadlineIso',
+          'timezone',
+          'currencyExpirationPolicy',
+          'updatedByUid',
+          'updatedByUsername',
+          'updatedAt'
+        ])
+        && data.eventId == 'newYear2027'
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.enabled is bool
+        && data.deadlineIso is string && data.deadlineIso.size() >= 10 && data.deadlineIso.size() <= 40
+        && data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 60
+        && data.currencyExpirationPolicy in ['preserve', 'freeze', 'convert_disabled']
+        && data.updatedByUid == request.auth.uid
+        && data.updatedByUsername == 'junior_owner'
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerEventProgress(data, userId) {
+      return data.keys().hasAll([
+          'userId',
+          'username',
+          'fireworksBalance',
+          'totalFireworksEarned',
+          'totalFireworksSpent',
+          'validatedEventClicks',
+          'rewardedClickCycles',
+          'ownedEventCoinIds',
+          'wheelSpinsCount',
+          'wheelRewardCounts',
+          'activeBoostMultiplier',
+          'activeBoostStartedAtMs',
+          'activeBoostExpiresAtMs',
+          'lastClickRecordedAtMs',
+          'lastSpinAtMs',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'username',
+          'fireworksBalance',
+          'totalFireworksEarned',
+          'totalFireworksSpent',
+          'validatedEventClicks',
+          'rewardedClickCycles',
+          'ownedEventCoinIds',
+          'wheelSpinsCount',
+          'wheelRewardCounts',
+          'activeBoostMultiplier',
+          'activeBoostStartedAtMs',
+          'activeBoostExpiresAtMs',
+          'lastClickRecordedAtMs',
+          'lastSpinAtMs',
+          'updatedAt'
+        ])
+        && data.userId == userId
+        && isValidUsername(data.username)
+        && data.fireworksBalance is int && data.fireworksBalance >= 0 && data.fireworksBalance <= 999999999
+        && data.totalFireworksEarned is int && data.totalFireworksEarned >= 0 && data.totalFireworksEarned <= 999999999
+        && data.totalFireworksSpent is int && data.totalFireworksSpent >= 0 && data.totalFireworksSpent <= 999999999
+        && data.totalFireworksEarned >= data.totalFireworksSpent
+        && data.validatedEventClicks is int && data.validatedEventClicks >= 0 && data.validatedEventClicks <= 999999999999
+        && data.rewardedClickCycles is int && data.rewardedClickCycles >= 0 && data.rewardedClickCycles <= 999999999
+        && data.ownedEventCoinIds is list && data.ownedEventCoinIds.size() <= 20
+        && data.wheelSpinsCount is int && data.wheelSpinsCount >= 0 && data.wheelSpinsCount <= 99999999
+        && data.wheelRewardCounts is map && data.wheelRewardCounts.size() <= 20
+        && data.activeBoostMultiplier in [1, 2, 4, 5, 10]
+        && (isPart2Released() || !(data.activeBoostMultiplier in [5, 10]))
+        && data.activeBoostStartedAtMs is number && data.activeBoostStartedAtMs >= 0 && data.activeBoostStartedAtMs <= 4102444800000
+        && data.activeBoostExpiresAtMs is number && data.activeBoostExpiresAtMs >= 0 && data.activeBoostExpiresAtMs <= 4102444800000
+        && data.lastClickRecordedAtMs is number && data.lastClickRecordedAtMs >= 0 && data.lastClickRecordedAtMs <= 4102444800000
+        && data.lastSpinAtMs is number && data.lastSpinAtMs >= 0 && data.lastSpinAtMs <= 4102444800000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEventTransaction(data, txId) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'username',
+          'txType',
+          'rewardId',
+          'label',
+          'fireworksDelta',
+          'moneyDelta',
+          'coinId',
+          'alreadyOwned',
+          'serverTimeMs',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'username',
+          'txType',
+          'rewardId',
+          'label',
+          'fireworksDelta',
+          'moneyDelta',
+          'coinId',
+          'alreadyOwned',
+          'serverTimeMs',
+          'createdAt'
+        ])
+        && data.id == txId
+        && isValidId(data.userId)
+        && isValidUsername(data.username)
+        && data.txType in ['click_reward', 'wheel_spin', 'shop_purchase', 'suspicious_flag']
+        && data.rewardId is string && data.rewardId.size() <= 60
+        && data.label is string && data.label.size() <= 140
+        && data.fireworksDelta is number && data.fireworksDelta >= -1000000 && data.fireworksDelta <= 1000000
+        && data.moneyDelta is number && data.moneyDelta >= -1000000000000 && data.moneyDelta <= 1000000000000
+        && data.coinId is string && data.coinId.size() <= 40
+        && data.alreadyOwned is bool
+        && data.serverTimeMs is number && data.serverTimeMs >= 1600000000000 && data.serverTimeMs <= 4102444800000
+        && data.createdAt is timestamp;
+    }
+
+    match /eventConfig/{configId} {
+      allow get: if configId == 'newYear2027';
+      allow list: if false;
+      allow create, update: if configId == 'newYear2027'
+        && isTrustedOwner()
+        && isValidEventConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /newYearEvent/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isTrustedOwner());
+      allow list: if isTrustedOwner();
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && !isCurrentlyBanned(userId)
+        && isValidPlayerEventProgress(incoming(), userId)
+        && noUnreleasedPart2CoinsOnCreate(incoming().ownedEventCoinIds)
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && !isCurrentlyBanned(userId)
+        && isValidPlayerEventProgress(incoming(), userId)
+        && noUnreleasedPart2CoinsOnCreate(incoming().ownedEventCoinIds)
+        && incoming().userId == existing().userId
+        && incoming().validatedEventClicks >= existing().validatedEventClicks
+        && incoming().rewardedClickCycles >= existing().rewardedClickCycles
+        && incoming().wheelSpinsCount >= existing().wheelSpinsCount
+        && incoming().totalFireworksEarned >= existing().totalFireworksEarned
+        && incoming().totalFireworksSpent >= existing().totalFireworksSpent
+        && incoming().updatedAt == request.time;
+      allow delete: if isSignedIn()
+        && isOwner(userId)
+        && existing().username.matches('^e2e_[a-z0-9_]+$');
+    }
+
+    match /eventTransactions/{txId} {
+      allow get: if isValidId(txId) && (isTrustedOwner() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isTrustedOwner() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(txId)
+        && !isCurrentlyBanned(request.auth.uid)
+        && isValidEventTransaction(incoming(), txId)
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn()
+        && existing().userId == request.auth.uid
+        && existing().username.matches('^e2e_[a-z0-9_]+$');
+    }
+  }
+}

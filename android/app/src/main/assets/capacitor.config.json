@@ -1,0 +1,49 @@
+{
+	"appId": "com.juniorxx.clickthecoin",
+	"appName": "Click the Coin",
+	"webDir": "android-www",
+	"backgroundColor": "#070B1E",
+	"server": {
+		"url": "https://click-the-coin.ai.studio",
+		"cleartext": false,
+		"errorPath": "offline.html",
+		"allowNavigation": [
+			"click-the-coin.ai.studio",
+			"*.ai.studio",
+			"*.run.app",
+			"cobalt-vent-86t0w.firebaseapp.com",
+			"*.firebaseapp.com",
+			"accounts.google.com",
+			"*.google.com",
+			"*.googleapis.com",
+			"*.gstatic.com",
+			"pay.pata.co.bw",
+			"*.pata.co.bw"
+		]
+	},
+	"android": {
+		"allowMixedContent": false,
+		"captureInput": true,
+		"webContentsDebuggingEnabled": false,
+		"backgroundColor": "#070B1E",
+		"minWebViewVersion": 90
+	},
+	"plugins": {
+		"SplashScreen": {
+			"launchShowDuration": 1800,
+			"launchAutoHide": true,
+			"launchFadeOutDuration": 350,
+			"backgroundColor": "#070B1E",
+			"androidSplashResourceName": "splash",
+			"androidScaleType": "CENTER_CROP",
+			"showSpinner": false,
+			"splashFullScreen": true,
+			"splashImmersive": true
+		},
+		"StatusBar": {
+			"style": "DARK",
+			"backgroundColor": "#070B1E",
+			"overlaysWebView": true
+		}
+	}
+}

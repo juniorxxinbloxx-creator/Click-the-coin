@@ -1,0 +1,14 @@
+node_modules
+dist
+server.js
+.git
+.env
+.env.*
+!.env.example
+tests
+*.log
+itch-io-export
+*.zip
+android
+android-www
+android-assets

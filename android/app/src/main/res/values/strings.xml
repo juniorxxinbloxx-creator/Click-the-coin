@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Click the Coin</string>
+    <string name="title_activity_main">Click the Coin</string>
+    <string name="package_name">com.juniorxx.clickthecoin</string>
+    <string name="custom_url_scheme">com.juniorxx.clickthecoin</string>
+</resources>

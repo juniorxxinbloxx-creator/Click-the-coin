@@ -1,0 +1,349 @@
+{
+  "entities": {
+    "PlayerProgress": {
+      "title": "Player Progress",
+      "description": "Private owner-scoped game save for Click the Coin (no email or PII stored). Readable/listable by the verified owner admin for player management.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this save.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "description": "Public display username chosen by the player.",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "balance": { "type": "number", "description": "Current spendable coin balance (>= 0)." },
+        "lifetimeEarnings": { "type": "number", "description": "Monotonically increasing lifetime earnings." },
+        "maxLifetimeEarnings": { "type": "number", "description": "Highest recorded lifetime net worth ever reached (preserved across spending)." },
+        "moneyPerSecond": { "type": "number", "description": "Current validated money-per-second production rate including active multipliers." },
+        "runEarnings": { "type": "number", "description": "Earnings accumulated in the current rebirth cycle." },
+        "totalClicks": { "type": "integer", "description": "Cumulative coin clicks." },
+        "clickUpgradeLevels": { "type": "object", "description": "Map of click upgrade ID to non-negative integer level." },
+        "mpsUpgradeLevels": { "type": "object", "description": "Map of money-per-second upgrade ID to non-negative integer level." },
+        "ownedCoinIds": { "type": "array", "description": "Bounded list of unlocked coin IDs (including premium coins granted/verified)." },
+        "equippedCoinId": {
+          "type": "string",
+          "description": "Currently equipped coin identifier.",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "claimedAchievementIds": { "type": "array", "description": "Bounded list of claimed achievement IDs." },
+        "rebirthCount": { "type": "integer", "description": "Total rebirth prestiges performed (Levels 1-10 always available; Levels 11-15 unlock Dec 31, 2026 00:00 Africa/Gaborone)." },
+        "loginStreak": { "type": "integer", "description": "Current daily reward streak count." },
+        "lastDailyClaimDate": {
+          "type": "string",
+          "description": "UTC date string YYYY-MM-DD of the most recent daily reward claim.",
+          "minLength": 0,
+          "maxLength": 10,
+          "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$"
+        },
+        "isVerifiedOwner": {
+          "type": "boolean",
+          "description": "Trusted server-enforced privilege granted exclusively to the verified owner account junior_owner."
+        },
+        "hasDoubleMoney": {
+          "type": "boolean",
+          "description": "Permanent x2 Money entitlement granted only via verified payment or owner admin grant."
+        },
+        "premiumPurchases": {
+          "type": "array",
+          "description": "Bounded list of granted or verified premium product IDs."
+        },
+        "lastSavedAtMs": { "type": "number", "description": "Client checkpoint timestamp used for offline earnings calculation." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Immutable server timestamp when profile was created." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of the last save write." }
+      },
+      "required": [
+        "ownerId",
+        "username",
+        "balance",
+        "lifetimeEarnings",
+        "maxLifetimeEarnings",
+        "moneyPerSecond",
+        "runEarnings",
+        "totalClicks",
+        "clickUpgradeLevels",
+        "mpsUpgradeLevels",
+        "ownedCoinIds",
+        "equippedCoinId",
+        "claimedAchievementIds",
+        "rebirthCount",
+        "loginStreak",
+        "lastDailyClaimDate",
+        "isVerifiedOwner",
+        "lastSavedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "Leaderboard Entry",
+      "description": "Publicly visible non-PII global leaderboard ranking synchronized atomically with PlayerProgress.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-zA-Z0-9_]+$" },
+        "lifetimeEarnings": { "type": "number" },
+        "maxLifetimeEarnings": { "type": "number" },
+        "moneyPerSecond": { "type": "number" },
+        "rebirthCount": { "type": "integer" },
+        "equippedCoinId": { "type": "string", "minLength": 3, "maxLength": 40, "pattern": "^[a-z0-9_]+$" },
+        "coinsOwned": { "type": "integer" },
+        "isVerifiedOwner": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "lifetimeEarnings", "maxLifetimeEarnings", "moneyPerSecond", "rebirthCount", "equippedCoinId", "coinsOwned", "isVerifiedOwner", "updatedAt"]
+    },
+    "UsernameClaim": {
+      "title": "Username Claim",
+      "description": "Uniqueness reservation mapping lowercase username to owning UID.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-zA-Z0-9_]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "username", "createdAt"]
+    },
+    "BanRecord": {
+      "title": "Ban Record",
+      "description": "Player suspension record managed strictly by the verified owner admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "durationLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "expiresAtMs": { "type": "number", "description": "0 for permanent ban, otherwise UTC expiry ms." },
+        "isActive": { "type": "boolean" },
+        "bannedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bannedByUsername": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "reason", "durationLabel", "expiresAtMs", "isActive", "bannedByUid", "bannedByUsername", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Global Announcement",
+      "description": "Game updates, events, and maintenance notifications published by the verified owner.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "category": { "type": "string", "enum": ["update", "maintenance", "event", "notice"] },
+        "isActive": { "type": "boolean" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByUsername": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "category", "isActive", "createdByUid", "createdByUsername", "createdAt"]
+    },
+    "GameConfig": {
+      "title": "Game Configuration",
+      "description": "Global server-controlled game toggles, events, and daily reward multiplier.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": { "type": "boolean" },
+        "shopEnabled": { "type": "boolean" },
+        "leaderboardEnabled": { "type": "boolean" },
+        "dailyRewardsEnabled": { "type": "boolean" },
+        "eventActive": { "type": "boolean" },
+        "eventName": { "type": "string", "maxLength": 60 },
+        "eventMultiplier": { "type": "number" },
+        "dailyRewardMultiplier": { "type": "number" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByUsername": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["maintenanceMode", "shopEnabled", "leaderboardEnabled", "dailyRewardsEnabled", "eventActive", "eventName", "eventMultiplier", "dailyRewardMultiplier", "updatedByUid", "updatedByUsername", "updatedAt"]
+    },
+    "AdminGrant": {
+      "title": "Admin Grant Record",
+      "description": "Immutable transaction record of every item/currency/upgrade granted via the Admin Panel.",
+      "type": "object",
+      "properties": {
+        "targetUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetUsername": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "adminUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "adminUsername": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "itemType": { "type": "string", "enum": ["money", "coin", "premium", "upgrade", "rebirth", "reward"] },
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "itemLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amount": { "type": "number" },
+        "note": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetUserId", "targetUsername", "adminUid", "adminUsername", "itemType", "itemId", "itemLabel", "amount", "note", "createdAt"]
+    },
+    "AdminLog": {
+      "title": "Admin Activity Audit Log",
+      "description": "Immutable log of all administrative actions accessible strictly to the verified owner.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["give", "ban", "unban", "reset", "announcement", "config", "security"] },
+        "adminUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "adminUsername": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "targetUserId": { "type": "string", "maxLength": 128 },
+        "targetUsername": { "type": "string", "maxLength": 40 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "category", "adminUid", "adminUsername", "targetUserId", "targetUsername", "summary", "createdAt"]
+    },
+    "PremiumOrder": {
+      "title": "Premium Order Audit Record",
+      "description": "Server-only payment order metadata (no card details). Read-only for admins and owning user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "amountUsd": { "type": "number" },
+        "provider": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["pending", "verified", "rejected", "flagged"] },
+        "eventId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "productId", "amountUsd", "provider", "status", "eventId", "createdAt"]
+    },
+    "PaymentRecord": {
+      "title": "Payment Record",
+      "description": "Server-only payment transaction ledger for Pata Payments (no card details stored). Readable by owning player or verified owner admin; never writable from clients.",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reference": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "productId": { "type": "string", "enum": ["x2_money", "admin_coin", "owner_coin"] },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["USD"] },
+        "provider": { "type": "string", "maxLength": 40 },
+        "paymentStatus": { "type": "string", "enum": ["created", "pending", "succeeded", "failed", "cancelled"] },
+        "deliveryStatus": { "type": "string", "enum": ["not_delivered", "pending_server_writer", "delivered", "blocked_duplicate"] },
+        "eventId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["transactionId", "reference", "userId", "username", "productId", "productName", "amount", "currency", "provider", "paymentStatus", "deliveryStatus", "eventId", "createdAt", "updatedAt"]
+    },
+    "UserAccount": {
+      "title": "Private User Account Record",
+      "description": "Strictly owner-only account identity record linking verified Google email, unique UID, username, and Firebase Auth provider status. Never stores passwords or password hashes.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "emailHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "emailVerified": { "type": "boolean" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-zA-Z0-9_]+$" },
+        "isVerifiedOwner": { "type": "boolean" },
+        "passwordCredentialLinked": { "type": "boolean" },
+        "authProviders": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "emailHash", "emailVerified", "username", "isVerifiedOwner", "passwordCredentialLinked", "authProviders", "createdAt", "updatedAt"]
+    },
+    "EmailRegistryEntry": {
+      "title": "Email Uniqueness Registry",
+      "description": "Non-PII SHA-256 hash index mapping verified email hash to a single Firebase Auth UID and username to prevent duplicate accounts.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "emailHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-zA-Z0-9_]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "emailHash", "username", "createdAt"]
+    },
+    "NewYearEventConfig": {
+      "title": "New Year Event Configuration",
+      "description": "Global server-controlled configuration for the New Year's Fireworks Festival.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "enabled": { "type": "boolean" },
+        "deadlineIso": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "timezone": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "currencyExpirationPolicy": { "type": "string", "enum": ["preserve", "freeze", "convert_disabled"] },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByUsername": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "title", "enabled", "deadlineIso", "timezone", "currencyExpirationPolicy", "updatedByUid", "updatedByUsername", "updatedAt"]
+    },
+    "PlayerEventProgress": {
+      "title": "Player New Year Event Progress",
+      "description": "Owner-scoped Fireworks currency balance, click reward progress, wheel stats, owned event coins, and server-timestamped temporary money boost.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "fireworksBalance": { "type": "integer" },
+        "totalFireworksEarned": { "type": "integer" },
+        "totalFireworksSpent": { "type": "integer" },
+        "validatedEventClicks": { "type": "integer" },
+        "rewardedClickCycles": { "type": "integer" },
+        "ownedEventCoinIds": { "type": "array" },
+        "wheelSpinsCount": { "type": "integer" },
+        "wheelRewardCounts": { "type": "object" },
+        "activeBoostMultiplier": { "type": "integer", "description": "Temporary active multiplier (1, 2, 4, 5, or 10) from the New Year Wheel." },
+        "activeBoostStartedAtMs": { "type": "number" },
+        "activeBoostExpiresAtMs": { "type": "number" },
+        "lastClickRecordedAtMs": { "type": "number" },
+        "lastSpinAtMs": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "fireworksBalance", "totalFireworksEarned", "totalFireworksSpent", "validatedEventClicks", "rewardedClickCycles", "ownedEventCoinIds", "wheelSpinsCount", "wheelRewardCounts", "activeBoostMultiplier", "activeBoostStartedAtMs", "activeBoostExpiresAtMs", "lastClickRecordedAtMs", "lastSpinAtMs", "updatedAt"]
+    },
+    "EventTransaction": {
+      "title": "New Year Event Transaction",
+      "description": "Immutable idempotency and audit ledger for click rewards, wheel spins, shop purchases, and suspicious-activity flags.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 96 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "txType": { "type": "string", "enum": ["click_reward", "wheel_spin", "shop_purchase", "suspicious_flag"] },
+        "rewardId": { "type": "string", "maxLength": 60 },
+        "label": { "type": "string", "maxLength": 140 },
+        "fireworksDelta": { "type": "number" },
+        "moneyDelta": { "type": "number" },
+        "coinId": { "type": "string", "maxLength": 40 },
+        "alreadyOwned": { "type": "boolean" },
+        "serverTimeMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "username", "txType", "rewardId", "label", "fireworksDelta", "moneyDelta", "coinId", "alreadyOwned", "serverTimeMs", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/players/{userId}": { "schema": { "$ref": "PlayerProgress" }, "description": "Owner-only persistent player save (admin list/grant enabled)." },
+    "/leaderboard/{userId}": { "schema": { "$ref": "LeaderboardEntry" }, "description": "Public global leaderboard synced atomically." },
+    "/usernames/{usernameKey}": { "schema": { "$ref": "UsernameClaim" }, "description": "Unique lowercase username claims." },
+    "/accounts/{userId}": { "schema": { "$ref": "UserAccount" }, "description": "Strictly owner-only private account identity records (zero passwords stored)." },
+    "/emailRegistry/{emailHash}": { "schema": { "$ref": "EmailRegistryEntry" }, "description": "SHA-256 hashed email-to-UID uniqueness registry." },
+    "/bans/{userId}": { "schema": { "$ref": "BanRecord" }, "description": "Player suspension records managed by verified owner." },
+    "/announcements/{announcementId}": { "schema": { "$ref": "Announcement" }, "description": "Global announcements and maintenance alerts." },
+    "/gameConfig/{configId}": { "schema": { "$ref": "GameConfig" }, "description": "Global server-side game configuration." },
+    "/adminGrants/{grantId}": { "schema": { "$ref": "AdminGrant" }, "description": "Immutable admin grant transaction history." },
+    "/adminLogs/{logId}": { "schema": { "$ref": "AdminLog" }, "description": "Immutable owner-only admin audit logs." },
+    "/premiumOrders/{orderId}": { "schema": { "$ref": "PremiumOrder" }, "description": "Server-only payment order audit records." },
+    "/paymentRecords/{recordId}": { "schema": { "$ref": "PaymentRecord" }, "description": "Server-only Pata Payments transaction and delivery records." },
+    "/eventConfig/{configId}": { "schema": { "$ref": "NewYearEventConfig" }, "description": "Publicly readable New Year event configuration controlled by owner." },
+    "/newYearEvent/{userId}": { "schema": { "$ref": "PlayerEventProgress" }, "description": "Owner-scoped New Year event Fireworks balance, clicks, wheel stats, and active boost." },
+    "/eventTransactions/{txId}": { "schema": { "$ref": "EventTransaction" }, "description": "Immutable idempotent event transaction ledger and suspicious-activity flags." }
+  }
+}

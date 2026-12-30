@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Connection Required — Click the Coin</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #070b1e;
+        color: #f8fafc;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        touch-action: manipulation;
+      }
+      .shell {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 28px 20px;
+        text-align: center;
+        background: #070b1e url("./splash-bg.jpg") center/cover no-repeat;
+      }
+      .scrim {
+        position: absolute;
+        inset: 0;
+        background: rgba(7, 11, 30, 0.82);
+      }
+      .card {
+        position: relative;
+        z-index: 2;
+        width: 100%;
+        max-width: 360px;
+        border-radius: 24px;
+        border: 1px solid rgba(59, 75, 140, 0.75);
+        background: rgba(14, 21, 53, 0.94);
+        padding: 28px 22px;
+        box-shadow: 0 20px 50px rgba(2, 6, 23, 0.75);
+      }
+      .logo {
+        width: 82px;
+        height: 82px;
+        border-radius: 20px;
+        object-fit: cover;
+        margin: 0 auto 14px;
+        display: block;
+        box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.45);
+      }
+      .badge {
+        display: inline-block;
+        padding: 5px 12px;
+        border-radius: 999px;
+        background: rgba(244, 63, 94, 0.16);
+        border: 1px solid rgba(251, 113, 133, 0.45);
+        color: #fda4af;
+        font-size: 12px;
+        font-weight: 700;
+        margin-bottom: 12px;
+      }
+      h1 {
+        font-size: 22px;
+        font-weight: 800;
+        color: #fde68a;
+        margin-bottom: 10px;
+      }
+      p {
+        font-size: 14px;
+        line-height: 1.5;
+        color: #b8c4e8;
+        margin-bottom: 20px;
+      }
+      .btn {
+        width: 100%;
+        padding: 14px 20px;
+        border-radius: 14px;
+        border: none;
+        background: linear-gradient(135deg, #fbbf24, #f59e0b);
+        color: #070b1e;
+        font-size: 15px;
+        font-weight: 800;
+        cursor: pointer;
+        box-shadow: 0 8px 22px rgba(245, 158, 11, 0.35);
+      }
+      .btn:active {
+        transform: scale(0.98);
+      }
+      .hint {
+        margin-top: 14px;
+        margin-bottom: 0;
+        font-size: 12px;
+        color: #94a3b8;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <div class="scrim"></div>
+      <section class="card" role="alert">
+        <img class="logo" src="./app-icon.jpg" alt="Click the Coin" />
+        <span class="badge">Offline / Connection Error</span>
+        <h1>Unable to Connect</h1>
+        <p>
+          Click the Coin needs a secure internet connection to load your cloud save, coins,
+          leaderboard, and rewards. Your account progress is safely preserved.
+        </p>
+        <button class="btn" id="retryBtn" type="button">Retry Connection</button>
+        <p class="hint" id="statusHint">Waiting for Wi-Fi or mobile data…</p>
+      </section>
+    </main>
+    <script>
+      (function () {
+        var TARGET = "https://click-the-coin.ai.studio";
+        var retryBtn = document.getElementById("retryBtn");
+        var statusHint = document.getElementById("statusHint");
+
+        function tryReconnect() {
+          retryBtn.disabled = true;
+          retryBtn.textContent = "Reconnecting…";
+          statusHint.textContent = "Checking secure connection to Click the Coin…";
+          fetch(TARGET, { method: "HEAD", mode: "no-cors", cache: "no-store" })
+            .then(function () {
+              window.location.replace(TARGET);
+            })
+            .catch(function () {
+              retryBtn.disabled = false;
+              retryBtn.textContent = "Retry Connection";
+              statusHint.textContent = "Still offline. Please check your connection and try again.";
+            });
+        }
+
+        retryBtn.addEventListener("click", tryReconnect);
+        window.addEventListener("online", tryReconnect);
+      })();
+    </script>
+  </body>
+</html>
