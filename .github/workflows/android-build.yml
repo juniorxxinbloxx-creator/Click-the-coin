@@ -164,9 +164,63 @@ jobs:
         working-directory: android
         run: chmod +x ./gradlew
 
+      - name: Create android/local.properties
+        working-directory: android
+        shell: bash
+        run: |
+          if [ -z "${ANDROID_HOME:-}" ]; then
+            echo "::error::ANDROID_HOME is not set; cannot write android/local.properties."
+            exit 1
+          fi
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
+          echo "Created android/local.properties:"
+          cat local.properties
+
+      - name: Gradle build diagnostics
+        working-directory: android
+        shell: bash
+        run: |
+          echo "=== Java Version ==="
+          java -version
+
+          echo "=== Gradle Version ==="
+          ./gradlew --version
+
+          echo "=== Android SDK Path ==="
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}"
+          cat local.properties
+
+          echo "=== Available Disk Space ==="
+          df -h
+
+          echo "=== Android Gradle Plugin (AGP) Version ==="
+          AGP_MATCHES="$(grep -rnE "com\.android\.tools\.build:gradle|com\.android\.application" build.gradle app/build.gradle settings.gradle gradle/libs.versions.toml 2>/dev/null || true)"
+          if [ -n "$AGP_MATCHES" ]; then
+            echo "$AGP_MATCHES"
+          else
+            echo "AGP version not identified in top-level Gradle files."
+          fi
+
       - name: Build Debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        shell: bash
+        run: |
+          GRADLE_LOG="${RUNNER_TEMP:-/tmp}/gradle-assembleDebug.log"
+          set +e
+          set +o pipefail
+          ./gradlew assembleDebug --no-daemon --stacktrace --info 2>&1 | tee "$GRADLE_LOG"
+          GRADLE_EXIT="${PIPESTATUS[0]}"
+          set -e
+          set -o pipefail
+
+          if [ "$GRADLE_EXIT" -ne 0 ]; then
+            echo ""
+            echo "=== Gradle Failure: Final 150 Lines ==="
+            tail -n 150 "$GRADLE_LOG"
+            echo "::error::Gradle assembleDebug failed with exit code $GRADLE_EXIT. See the final 150 lines above."
+            exit "$GRADLE_EXIT"
+          fi
 
       - name: Verify Debug APK exists
         id: verify_apk
